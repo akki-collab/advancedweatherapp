@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Weather App</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; transition: background 0.5s, color 0.5s; }
+    .app { padding: 20px; max-width: 700px; margin: auto; text-align: center; }
+    input, button, select { padding: 10px; margin: 5px; border-radius: 5px; border: 1px solid #ccc; }
+    .dark-mode { background: #000000; color: #f7f7f7; }
+    .weather-box { margin-top: 20px; padding: 20px; border-radius: 10px; background: rgba(255,255,255,0.1); }
+    .forecast, .hourly, .alerts, .tips, .favorites, .history { margin-top: 20px; }
+    .loading { font-size: 18px; margin-top: 10px; }
+    .map { height: 300px; width: 100%; margin-top: 20px; border: 2px solid #ccc; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>🌦️ AI Weather App</h1>
+    <div>
+      <input id="cityInput" type="text" placeholder="Enter city name">
+      <button onclick="getWeather()">Search</button>
+      <button onclick="voiceSearch()">🎤</button>
+      <button onclick="toggleDarkMode()">🌙 Toggle Mode</button>
+      <select id="unitToggle" onchange="getWeather()">
+        <option value="metric">°C</option>
+        <option value="imperial">°F</option>
+      </select>
+    </div>
+
+    <div id="weather" class="weather-box"></div>
+    <div id="hourly" class="hourly"></div>
+    <div id="forecast" class="forecast"></div>
+    <div id="alerts" class="alerts"></div>
+    <div id="tips" class="tips"></div>
+    <div id="favorites" class="favorites"></div>
+    <div id="history" class="history"></div>
+    <div id="map" class="map"></div>
+    <div id="clock"></div>
+    <div id="loading" class="loading"></div>
+  </div>
+
+  <script>
+    const apiKey = "a702783bae0102851944b7ef24b81728"; // Replace this with your actual key
+
+    // Realtime clock
+    setInterval(() => {
+      document.getElementById("clock").textContent = new Date().toLocaleTimeString();
+    }, 1000);
+
+    function toggleDarkMode() {
+      document.body.classList.toggle("dark-mode");
+    }
+
+    function getWeather(cityName = null) {
+      const city = cityName || document.getElementById("cityInput").value;
+      const units = document.getElementById("unitToggle").value;
+      if (!city) return alert("Please enter a city name.");
+
+      document.getElementById("loading").innerText = "Loading weather data...";
+      fetch(`https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${apiKey}&units=${units}`)
+        .then(res => res.json())
+        .then(data => {
+          if (data.cod !== 200) throw new Error(data.message);
+          const html = `
+            <h2>${data.name}, ${data.sys.country}</h2>
+            <p>${data.weather[0].description}</p>
+            <p>🌡️ Temp: ${data.main.temp}°</p>
+            <p>💧 Humidity: ${data.main.humidity}%</p>
+            <p>🌬️ Wind: ${data.wind.speed} ${units === 'metric' ? 'm/s' : 'mph'}</p>
+          `;
+          document.getElementById("weather").innerHTML = html;
+          document.getElementById("loading").innerText = "";
+          updateBackground(data.weather[0].main);
+          getForecast(data.coord.lat, data.coord.lon, units);
+          getMap(data.coord.lat, data.coord.lon);
+          getTips(data.weather[0].main);
+          saveToHistory(city);
+        })
+        .catch(err => {
+          document.getElementById("weather").innerHTML = `<p>Error: ${err.message}</p>`;
+          document.getElementById("loading").innerText = "";
+        });
+    }
+
+    function getForecast(lat, lon, units) {
+      fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${apiKey}&units=${units}`)
+        .then(res => res.json())
+        .then(data => {
+          const daily = data.list.filter((_, i) => i % 8 === 0).slice(0, 5);
+          const hourly = data.list.slice(0, 12);
+
+          document.getElementById("forecast").innerHTML = `<h3>📅 5-Day Forecast</h3>` + daily.map(day => `
+            <p>${day.dt_txt.split(" ")[0]}: ${day.main.temp}°, ${day.weather[0].description}</p>
+          `).join("");
+
+          document.getElementById("hourly").innerHTML = `<h3>🕒 Hourly Forecast</h3>` + hourly.map(h => `
+            <p>${h.dt_txt.split(" ")[1]}: ${h.main.temp}°, ${h.weather[0].main}</p>
+          `).join("");
+        });
+    }
+
+    function updateBackground(condition) {
+      const images = {
+        Clear: "linear-gradient(#fceabb, #f8b500)",
+        Rain: "linear-gradient(#5f9ea0, #2e8b57)",
+        Clouds: "linear-gradient(#d7d2cc, #304352)",
+        Thunderstorm: "linear-gradient(#373b44, #4286f4)",
+        Snow: "linear-gradient(#e6dada, #274046)",
+        Default: "linear-gradient(#2980b9, #6dd5fa)"
+      };
+      document.body.style.background = images[condition] || images.Default;
+    }
+
+    function voiceSearch() {
+      const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+      recognition.onresult = function (event) {
+        document.getElementById("cityInput").value = event.results[0][0].transcript;
+        getWeather();
+      };
+      recognition.start();
+    }
+
+    function getMap(lat, lon) {
+      document.getElementById("map").innerHTML = `<iframe width="100%" height="300" src="https://www.openstreetmap.org/export/embed.html?bbox=${lon-0.05}%2C${lat-0.05}%2C${lon+0.05}%2C${lat+0.05}&layer=mapnik" style="border: 0"></iframe>`;
+    }
+
+    function getTips(condition) {
+      const tips = {
+        Clear: "Wear sunglasses and drink water!",
+        Rain: "Carry an umbrella and wear waterproof shoes.",
+        Clouds: "Perfect weather for a walk.",
+        Thunderstorm: "Stay indoors and unplug devices.",
+        Snow: "Stay warm and drive safely.",
+        Default: "Be weather-wise, stay safe."
+      };
+      document.getElementById("tips").innerHTML = `<p>💡 Tip: ${tips[condition] || tips.Default}</p>`;
+    }
+
+    function saveToHistory(city) {
+      let history = JSON.parse(localStorage.getItem("weatherHistory")) || [];
+      if (!history.includes(city)) history.unshift(city);
+      if (history.length > 5) history.pop();
+      localStorage.setItem("weatherHistory", JSON.stringify(history));
+      renderHistory();
+    }
+
+    function renderHistory() {
+      let history = JSON.parse(localStorage.getItem("weatherHistory")) || [];
+      document.getElementById("history").innerHTML = `<h3>🔁 Recent Searches</h3>` + history.map(c => `<button onclick="getWeather('${c}')">${c}</button>`).join("");
+    }
+
+    // Auto-load current location weather
+    window.onload = () => {
+      renderHistory();
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude, longitude } = pos.coords;
+          const units = document.getElementById("unitToggle").value;
+          fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&appid=${apiKey}&units=${units}`)
+            .then(res => res.json())
+            .then(data => {
+              document.getElementById("cityInput").value = data.name;
+              getWeather(data.name);
+            });
+        });
+      }
+    }
+  </script>
+</body>
+</html>
